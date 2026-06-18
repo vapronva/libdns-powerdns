@@ -166,6 +166,15 @@ func charString(typ string) bool {
 	}
 }
 
+func svcbType(typ string) bool {
+	switch strings.ToUpper(typ) {
+	case "HTTPS", "SVCB":
+		return true
+	default:
+		return false
+	}
+}
+
 func parseZoneRecord(zone, name, typ string, ttl int, content string) libdns.Record {
 	if charString(typ) {
 		content = txtsanitize.TXTUnquote(content)
@@ -179,6 +188,9 @@ func parseZoneRecord(zone, name, typ string, ttl int, content string) libdns.Rec
 }
 
 func parseRR(rr libdns.RR) libdns.Record {
+	if svcbType(rr.Type) {
+		return rr
+	}
 	if parsed, err := rr.Parse(); err == nil {
 		return parsed
 	}
@@ -279,10 +291,6 @@ func convertNamesToAbsolute(zone string, records []libdns.Record) []libdns.Recor
 			r = svcbToRR(svcb)
 		case *libdns.ServiceBinding:
 			r = svcbToRR(*svcb)
-		default:
-			if sb, ok := svcbFromRR(r); ok {
-				r = svcbToRR(sb)
-			}
 		}
 		data := r.Data
 		if charString(r.Type) {
@@ -299,16 +307,13 @@ func convertNamesToAbsolute(zone string, records []libdns.Record) []libdns.Recor
 }
 
 var svcParamNameToCode = map[string]int{
-	"mandatory":            0,
-	"alpn":                 1,
-	"no-default-alpn":      2,
-	"port":                 3,
-	"ipv4hint":             4,
-	"ech":                  5,
-	"ipv6hint":             6,
-	"dohpath":              7,
-	"ohttp":                8,
-	"tls-supported-groups": 9,
+	"mandatory":       0,
+	"alpn":            1,
+	"no-default-alpn": 2,
+	"port":            3,
+	"ipv4hint":        4,
+	"ech":             5,
+	"ipv6hint":        6,
 }
 
 var svcParamCodeToName = func() map[int]string {
@@ -318,20 +323,6 @@ var svcParamCodeToName = func() map[int]string {
 	}
 	return m
 }()
-
-func svcbFromRR(r libdns.RR) (libdns.ServiceBinding, bool) {
-	switch strings.ToUpper(r.Type) {
-	case "HTTPS", "SVCB":
-	default:
-		return libdns.ServiceBinding{}, false
-	}
-	parsed, err := r.Parse()
-	if err != nil {
-		return libdns.ServiceBinding{}, false
-	}
-	sb, ok := parsed.(libdns.ServiceBinding)
-	return sb, ok
-}
 
 func svcbToRR(s libdns.ServiceBinding) libdns.RR {
 	rr := s.RR()
@@ -414,13 +405,11 @@ func canonicalMandatoryValues(vals []string) []string {
 }
 
 func svcParamAlwaysQuotes(key string) bool {
-	switch key {
-	case "ech", "dohpath":
+	if key == "ech" {
 		return true
-	default:
-		_, known := svcParamNameToCode[key]
-		return !known
 	}
+	_, known := svcParamNameToCode[key]
+	return !known
 }
 
 func paramsToString(params libdns.SvcParams) string {

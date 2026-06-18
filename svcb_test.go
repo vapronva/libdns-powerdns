@@ -57,7 +57,7 @@ func TestConvertNamesToAbsoluteEscapesSvcParamBackslash(t *testing.T) {
 	}
 }
 
-func TestConvertNamesToAbsoluteCanonicalizesKnownGenericKeys(t *testing.T) {
+func TestConvertNamesToAbsoluteCanonicalizesCoreGenericKeys(t *testing.T) {
 	in := []libdns.Record{
 		libdns.ServiceBinding{
 			Name:     "svc",
@@ -78,23 +78,37 @@ func TestConvertNamesToAbsoluteCanonicalizesKnownGenericKeys(t *testing.T) {
 		t.Fatalf("expected 1 record, got %d", len(out))
 	}
 	rr := out[0].RR()
-	want := `1 . no-default-alpn ech="Zm9vYmFy" dohpath="/dns-query{?dns}" ohttp`
+	want := `1 . no-default-alpn ech="Zm9vYmFy" key7="/dns-query{?dns}" key8`
 	if rr.Data != want {
 		t.Fatalf("unexpected data: got %q want %q", rr.Data, want)
 	}
 }
 
-func TestConvertNamesToAbsoluteCanonicalizesRawHTTPSRR(t *testing.T) {
-	out := convertNamesToAbsolute("example.org.", []libdns.Record{
-		libdns.RR{Name: "svc", Type: "HTTPS", Data: "1 . ipv4hint=192.0.2.1 alpn=h2"},
-	})
-	if len(out) != 1 {
-		t.Fatalf("expected 1 record, got %d", len(out))
+func TestConvertNamesToAbsoluteRawSVCBPassesThrough(t *testing.T) {
+	for _, tc := range []struct{ name, data string }{
+		{"order left to powerdns", "1 . ipv4hint=192.0.2.1 alpn=h2"},
+		{"escaped backslash preserved", `1 . key99="/path\\subdir"`},
+		{"generic key7 not renamed", `1 . key7="/dns{?dns}"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := convertNamesToAbsolute("example.org.", []libdns.Record{
+				libdns.RR{Name: "svc", Type: "HTTPS", Data: tc.data},
+			})
+			if got := out[0].RR().Data; got != tc.data {
+				t.Fatalf("raw RR not passed through: got %q want %q", got, tc.data)
+			}
+		})
 	}
-	got := out[0].RR().Data
-	want := "1 . alpn=h2 ipv4hint=192.0.2.1"
-	if got != want {
-		t.Fatalf("raw HTTPS RR not canonicalized: got %q want %q", got, want)
+}
+
+func TestParseZoneRecordSVCBPreservesBackslash(t *testing.T) {
+	const stored = `1 . key99="/path\\subdir"`
+	rec := parseZoneRecord("example.org", "svc.example.org.", "HTTPS", 3600, stored)
+	if _, isSB := rec.(libdns.ServiceBinding); isSB {
+		t.Fatalf("SVCB must not be parsed to ServiceBinding (libdns drops backslashes); got %T", rec)
+	}
+	if got := rec.RR().Data; got != stored {
+		t.Fatalf("read corrupted SVCB data: got %q want %q", got, stored)
 	}
 }
 

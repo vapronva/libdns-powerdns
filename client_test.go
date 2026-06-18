@@ -149,7 +149,18 @@ func TestPDNSClient(t *testing.T) {
 				Name: "svc", Scheme: "https", Priority: 1, Target: ".",
 				Params: libdns.SvcParams{"ech": {"Zm9vYmFy"}},
 			}},
-			want: []string{"svc:1 . ech=Zm9vYmFy"},
+			want: []string{`svc:1 . ech="Zm9vYmFy"`},
+		},
+		{
+			name:      "HTTPS SvcParam backslash survives round-trip",
+			operation: "append",
+			zone:      "example.org.",
+			Type:      "HTTPS",
+			records: []libdns.Record{libdns.ServiceBinding{
+				Name: "bs", Scheme: "https", Priority: 1, Target: ".",
+				Params: libdns.SvcParams{"key99": {`/path\subdir`}},
+			}},
+			want: []string{`svc:1 . ech="Zm9vYmFy"`, `bs:1 . key99="/path\\subdir"`},
 		},
 		{
 			name:      "Delete A record",
