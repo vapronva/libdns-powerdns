@@ -3,8 +3,11 @@ package powerdns
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,8 +30,17 @@ func newClient(serverID, serverURL, apiToken string, debug io.Writer) (*client, 
 	if debug == nil {
 		debug = io.Discard
 	}
+	if _, err := url.ParseRequestURI(serverURL); err != nil {
+		return nil, err
+	}
 	c, err := pdns.New(
 		pdns.WithBaseURL(serverURL),
+		pdns.WithHTTPClient(&http.Client{
+			Timeout: time.Minute,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return errors.New("powerdns API redirected; set server_url to the final URL")
+			},
+		}),
 		pdns.WithAPIKeyAuthentication(apiToken),
 		pdns.WithDebuggingOutput(debug),
 	)
@@ -195,14 +207,6 @@ func parseRR(rr libdns.RR) libdns.Record {
 		return parsed
 	}
 	return rr
-}
-
-func parseInputRecords(records []libdns.Record) []libdns.Record {
-	out := make([]libdns.Record, 0, len(records))
-	for _, rec := range records {
-		out = append(out, parseRR(rec.RR()))
-	}
-	return out
 }
 
 func recordsFromRRSets(zone string, sets []zones.ResourceRecordSet) []libdns.Record {

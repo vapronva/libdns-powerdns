@@ -7,9 +7,12 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/libdns/libdns"
 )
+
+var writeMu sync.Mutex
 
 type Provider struct {
 	ServerURL string `json:"server_url"`
@@ -17,7 +20,6 @@ type Provider struct {
 	APIToken  string `json:"api_token,omitempty"`
 	Debug     string `json:"debug,omitempty"`
 	mu        sync.Mutex
-	writeMu   sync.Mutex
 	c         *client
 }
 
@@ -44,17 +46,28 @@ func (p *Provider) AppendRecords(ctx context.Context, zone string, records []lib
 	if err != nil {
 		return nil, err
 	}
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
+	writeMu.Lock()
+	defer writeMu.Unlock()
 	fullZone, err := c.fullZone(ctx, zone)
 	if err != nil {
 		return nil, libdns.AtomicErr(err)
 	}
-	rrecs := mergeRRecs(fullZone, convertNamesToAbsolute(zone, records))
+	abs := convertNamesToAbsolute(zone, records)
+	rrecs := mergeRRecs(fullZone, abs)
 	if err = c.updateRRs(ctx, fullZone.ID, rrecs); err != nil {
 		return nil, libdns.AtomicErr(err)
 	}
-	return parseInputRecords(records), nil
+	ttls := make(map[string]int, len(rrecs))
+	for _, s := range rrecs {
+		ttls[key(s.Name, s.Type)] = s.TTL
+	}
+	out := make([]libdns.Record, 0, len(records))
+	for i, rec := range records {
+		rr, stored := rec.RR(), abs[i].RR()
+		rr.TTL = time.Duration(ttls[key(stored.Name, stored.Type)]) * time.Second
+		out = append(out, parseRR(rr))
+	}
+	return out, nil
 }
 
 func (p *Provider) SetRecords(ctx context.Context, zone string, records []libdns.Record) ([]libdns.Record, error) {
@@ -62,8 +75,8 @@ func (p *Provider) SetRecords(ctx context.Context, zone string, records []libdns
 	if err != nil {
 		return nil, err
 	}
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
+	writeMu.Lock()
+	defer writeMu.Unlock()
 	sz, err := c.shortZone(ctx, zone)
 	if err != nil {
 		return nil, libdns.AtomicErr(err)
@@ -80,8 +93,8 @@ func (p *Provider) DeleteRecords(ctx context.Context, zone string, records []lib
 	if err != nil {
 		return nil, err
 	}
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
+	writeMu.Lock()
+	defer writeMu.Unlock()
 	fullZone, err := c.fullZone(ctx, zone)
 	if err != nil {
 		return nil, libdns.AtomicErr(err)
