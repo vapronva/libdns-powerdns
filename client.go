@@ -1,6 +1,7 @@
 package powerdns
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -26,9 +27,24 @@ type client struct {
 	sID string
 }
 
+type redactingWriter struct {
+	out    io.Writer
+	secret []byte
+}
+
+func (w redactingWriter) Write(p []byte) (int, error) {
+	if _, err := w.out.Write(bytes.ReplaceAll(p, w.secret, []byte("REDACTED"))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
 func newClient(serverID, serverURL, apiToken string, debug io.Writer) (*client, error) {
-	if debug == nil {
+	switch {
+	case debug == nil:
 		debug = io.Discard
+	case apiToken != "":
+		debug = redactingWriter{out: debug, secret: []byte(apiToken)}
 	}
 	if _, err := url.ParseRequestURI(serverURL); err != nil {
 		return nil, err

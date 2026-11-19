@@ -22,7 +22,7 @@ func main() {
 		ServerURL: "http://localhost", // required
 		ServerID:  "localhost",        // optional; defaults to "localhost"
 		APIToken:  "asdfasdfasdf",     // required
-		// Debug: "stderr",            // optional; logs the API token in cleartext
+		// Debug: "stderr",            // optional; dumps API requests and responses, token redacted
 	}
 	_, err := p.AppendRecords(context.Background(), "example.org.", []libdns.Record{
 		libdns.RR{
