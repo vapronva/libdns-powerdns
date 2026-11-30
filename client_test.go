@@ -141,6 +141,18 @@ func TestPDNSClient(t *testing.T) {
 			},
 		},
 		{
+			name:      "Delete TXT with embedded quotes keeps escaped siblings",
+			operation: "delete",
+			zone:      "example.org.",
+			Type:      "TXT",
+			records:   []libdns.Record{libdns.RR{Name: "1", Type: "TXT", Data: `This is some weird text that "has embedded quoting"`}},
+			want: []string{
+				`1:This is text`, `1:This is also some text`,
+				`1:This is some weird text that isn't quoted`,
+				`1:ç is equal to \195\167`,
+			},
+		},
+		{
 			name:      "Append HTTPS record with ECH",
 			operation: "append",
 			zone:      "example.org.",

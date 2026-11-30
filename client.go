@@ -73,7 +73,97 @@ func (c *client) updateRRs(ctx context.Context, zoneID string, recs []zones.Reso
 	if len(recs) == 0 {
 		return nil
 	}
+	if hasEscapes(recs) {
+		unescapes, err := c.serverUnescapesContent(ctx)
+		if err != nil {
+			return err
+		}
+		if unescapes {
+			recs = withEscapedEscapes(recs)
+		}
+	}
 	return c.Zones().AddRecordSetsToZone(ctx, c.sID, zoneID, recs)
+}
+
+const lastUnescapingPatch = 7
+
+func (c *client) serverUnescapesContent(ctx context.Context) (bool, error) {
+	server, err := c.Servers().GetServer(ctx, c.sID)
+	if err != nil {
+		return false, fmt.Errorf("reading PowerDNS version: %w", err)
+	}
+	return unescapesContent(server.Version), nil
+}
+
+func unescapesContent(version string) bool {
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err != nil {
+		return false
+	}
+	return major == 5 && minor == 1 && patch <= lastUnescapingPatch
+}
+
+func isNormalizedType(typ string) bool {
+	typ = strings.ToUpper(typ)
+	return typ != "LUA" && !strings.HasPrefix(typ, "TYPE")
+}
+
+func hasEscapes(sets []zones.ResourceRecordSet) bool {
+	return slices.ContainsFunc(sets, func(set zones.ResourceRecordSet) bool {
+		return isNormalizedType(set.Type) && slices.ContainsFunc(set.Records, func(rec zones.Record) bool {
+			return strings.Contains(rec.Content, `\`)
+		})
+	})
+}
+
+func withEscapedEscapes(sets []zones.ResourceRecordSet) []zones.ResourceRecordSet {
+	out := slices.Clone(sets)
+	for i, set := range out {
+		if !isNormalizedType(set.Type) {
+			continue
+		}
+		out[i].Records = make([]zones.Record, len(set.Records))
+		for j, rec := range set.Records {
+			rec.Content = escapeEscapes(rec.Content)
+			out[i].Records[j] = rec
+		}
+	}
+	return out
+}
+
+func escapeEscapes(content string) string {
+	var b strings.Builder
+	for i := 0; i < len(content); i++ {
+		c := content[i]
+		if c != '\\' || i+1 == len(content) {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteString(`\\`)
+		if next := content[i+1]; next < '0' || next > '9' {
+			b.WriteByte('\\')
+			b.WriteByte(next)
+			i++
+		}
+	}
+	return b.String()
+}
+
+func escapeNonPrintable(content string) string {
+	var b strings.Builder
+	for i := range len(content) {
+		c := content[i]
+		if c >= ' ' && c <= '~' {
+			b.WriteByte(c)
+			continue
+		}
+		fmt.Fprintf(&b, `\%03d`, c)
+	}
+	return b.String()
+}
+
+func txtContent(data string) string {
+	return escapeNonPrintable(txtsanitize.TXTSanitize(data))
 }
 
 func newRRSet(name, typ string, ttl int, comments []zones.Comment, recs []zones.Record) zones.ResourceRecordSet {
@@ -150,7 +240,7 @@ func cullPlans(fullZone *zones.Zone, converted, original []libdns.Record) map[in
 			default:
 				want := conv.Data
 				if charString(t.Type) {
-					want = txtsanitize.TXTSanitize(orig.Data)
+					want = txtContent(orig.Data)
 				}
 				if slices.ContainsFunc(t.Records, func(r zones.Record) bool { return r.Content == want }) {
 					plan(idx).vals[want] = struct{}{}
@@ -287,7 +377,19 @@ func (c *client) fullZone(ctx context.Context, zoneName string) (*zones.Zone, er
 	if err != nil {
 		return nil, err
 	}
-	return c.Zones().GetZone(ctx, c.sID, shortZone.ID)
+	zone, err := c.Zones().GetZone(ctx, c.sID, shortZone.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, set := range zone.ResourceRecordSets {
+		if !charString(set.Type) {
+			continue
+		}
+		for i := range set.Records {
+			set.Records[i].Content = escapeNonPrintable(set.Records[i].Content)
+		}
+	}
+	return zone, nil
 }
 
 func (c *client) shortZone(ctx context.Context, zoneName string) (*zones.Zone, error) {
@@ -314,7 +416,7 @@ func convertNamesToAbsolute(zone string, records []libdns.Record) []libdns.Recor
 		}
 		data := r.Data
 		if charString(r.Type) {
-			data = txtsanitize.TXTSanitize(data)
+			data = txtContent(data)
 		}
 		out = append(out, libdns.RR{
 			Name: libdns.AbsoluteName(r.Name, zone),

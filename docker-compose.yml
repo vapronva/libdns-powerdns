@@ -1,7 +1,7 @@
 ---
 services:
   powerdns:
-    image: docker.io/powerdns/pdns-auth-49
+    image: docker.io/powerdns/pdns-auth-51
     networks:
       - backend
     volumes:

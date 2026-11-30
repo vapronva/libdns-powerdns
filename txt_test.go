@@ -64,3 +64,35 @@ func TestTXTWriteReadRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestEscapeEscapes(t *testing.T) {
+	for content, want := range map[string]string{
+		`"plain"`:                `"plain"`,
+		`"say \"hi\""`:           `"say \\\"hi\\\""`,
+		`"back\\slash"`:          `"back\\\\slash"`,
+		`"\195\167 and \\195"`:   `"\\195\\167 and \\\\195"`,
+		`1 . key99="/a\\b"`:      `1 . key99="/a\\\\b"`,
+		`a\.b.example.org.`:      `a\\\.b.example.org.`,
+		`"first" "second \"x\""`: `"first" "second \\\"x\\\""`,
+	} {
+		if got := escapeEscapes(content); got != want {
+			t.Errorf("escapeEscapes(%s) = %s, want %s", content, got, want)
+		}
+	}
+}
+
+func TestUnescapesContent(t *testing.T) {
+	for version, want := range map[string]bool{
+		"4.9.20":       false,
+		"5.0.5":        false,
+		"5.1.0":        true,
+		"5.1.7":        true,
+		"5.1.8":        false,
+		"5.2.0-alpha1": false,
+		"":             false,
+	} {
+		if got := unescapesContent(version); got != want {
+			t.Errorf("unescapesContent(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
