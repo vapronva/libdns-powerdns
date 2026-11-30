@@ -96,3 +96,19 @@ func TestUnescapesContent(t *testing.T) {
 		}
 	}
 }
+
+func TestEscapeNonPrintable(t *testing.T) {
+	for content, want := range map[string]string{
+		`"plain"`:              `"plain"`,
+		"\"\u00e7 raw\"":       `"\195\167 raw"`,
+		"\"tab\there\"":        `"tab\009here"`,
+		"\"esc\\\u00e7 tail\"": `"esc\195\167 tail"`,
+		"\"bs\\\\\u00e7\"":     `"bs\\\195\167"`,
+		`"kept \" \\ \195"`:    `"kept \" \\ \195"`,
+		"\"ends\\":             "\"ends\\",
+	} {
+		if got := escapeNonPrintable(content); got != want {
+			t.Errorf("escapeNonPrintable(%q) = %s, want %s", content, got, want)
+		}
+	}
+}

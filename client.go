@@ -151,15 +151,28 @@ func escapeEscapes(content string) string {
 
 func escapeNonPrintable(content string) string {
 	var b strings.Builder
-	for i := range len(content) {
+	for i := 0; i < len(content); i++ {
 		c := content[i]
-		if c >= ' ' && c <= '~' {
+		if c == '\\' && i+1 < len(content) {
+			i++
+			if next := content[i]; isPrintable(next) {
+				b.WriteByte(c)
+				b.WriteByte(next)
+				continue
+			}
+			c = content[i]
+		}
+		if isPrintable(c) {
 			b.WriteByte(c)
 			continue
 		}
 		fmt.Fprintf(&b, `\%03d`, c)
 	}
 	return b.String()
+}
+
+func isPrintable(c byte) bool {
+	return c >= ' ' && c <= '~'
 }
 
 func txtContent(data string) string {
